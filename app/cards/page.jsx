@@ -1,8 +1,8 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState } from "react"
 import { useAppSelector, useAppDispatch } from "@/lib/hooks.js"
-import { hydrateFromStorage, addCard, deleteCard, makePayment } from "@/lib/features/cards/cardsSlice.js"
+import { addCard, deleteCard, makePayment } from "@/lib/features/cards/cardsSlice.js"
 import { addEMI } from "@/lib/features/emi/emiSlice.js"
 import { addCreditScore } from "@/lib/features/credit/creditSlice.js"
 import { ProtectedLayout } from "@/components/layout/protected-layout.jsx"
@@ -19,14 +19,6 @@ import { cn } from "@/lib/utils"
 export default function CardsPage() {
   const dispatch = useAppDispatch()
   const { cards, totalCreditLimit, totalCurrentBalance, overallUtilization } = useAppSelector((s) => s.cards)
-
-  useEffect(() => {
-    try {
-      const raw = typeof window !== "undefined" ? window.localStorage.getItem("cw_cards") : null
-      const stored = raw ? JSON.parse(raw) : []
-      dispatch(hydrateFromStorage(stored))
-    } catch (e) {}
-  }, [dispatch])
 
   // Generate a randomized card payload for testing/demo purposes
   const generateRandomCard = () => {
@@ -51,6 +43,10 @@ export default function CardsPage() {
     const daysAhead = randomInt(5, 20)
     const dueDate = new Date(today.getTime() + daysAhead * 24 * 60 * 60 * 1000)
 
+    // Generate a random issue date between 6 months to 3 years ago for realistic credit history
+    const monthsAgo = randomInt(6, 36)
+    const issueDate = new Date(today.getTime() - monthsAgo * 30 * 24 * 60 * 60 * 1000)
+
     return {
       cardName: `${bankName} ${cardName}`,
       bankName,
@@ -61,7 +57,7 @@ export default function CardsPage() {
       minimumPayment,
       interestRate,
       cardType,
-      issueDate: today.toISOString().split("T")[0],
+      issueDate: issueDate.toISOString().split("T")[0],
       status: "Active",
     }
   }
@@ -73,39 +69,30 @@ export default function CardsPage() {
   // Generate random EMIs (2-3) with upcoming due dates
   const generateRandomEmis = () => {
     const descriptions = ["Home Loan EMI", "Car Loan EMI", "Education Loan EMI", "Personal Loan EMI"]
+    const shuffled = [...descriptions].sort(() => Math.random() - 0.5)
     const count = randomInt(2, 3)
     const today = new Date()
-    return Array.from({ length: count }).map(() => {
+    return shuffled.slice(0, count).map((description) => {
       const days = randomInt(3, 25)
       const dueDate = new Date(today.getTime() + days * 24 * 60 * 60 * 1000)
       const amount = randomInt(1500, 15000)
       return {
-        description: randomPick(descriptions),
+        description,
         amount,
         dueDate: dueDate.toISOString().split("T")[0],
       }
     })
   }
 
-  // Create a synthetic score, optionally influenced by utilization
-  const createRandomScore = (utilizationPercent) => {
-    const bureaus = ["CIBIL", "Experian", "Equifax"]
-    const bureau = randomPick(bureaus)
-    let base = 700 + randomInt(-40, 40)
-    if (typeof utilizationPercent === "number") {
-      if (utilizationPercent > 80) base -= 80
-      else if (utilizationPercent > 60) base -= 50
-      else if (utilizationPercent > 40) base -= 25
-      else if (utilizationPercent < 10) base += 20
-    }
-    const score = Math.min(850, Math.max(300, base))
-    return { bureau, score, date: new Date().toISOString().split("T")[0] }
-  }
+
 
   const [isAddCardOpen, setIsAddCardOpen] = useState(false)
   const [isPaymentOpen, setIsPaymentOpen] = useState(false)
   const [selectedCardId, setSelectedCardId] = useState("")
   const [paymentAmount, setPaymentAmount] = useState("")
+  const [paymentError, setPaymentError] = useState("")
+  const [addCardError, setAddCardError] = useState("")
+  const [showSuccessMessage, setShowSuccessMessage] = useState(false)
 
   const [newCard, setNewCard] = useState({
     cardName: "",
@@ -121,13 +108,74 @@ export default function CardsPage() {
   })
 
   const handleAddCard = () => {
-    // Ignore manual inputs and generate a randomized demo card
-    const randomized = generateRandomCard()
-    dispatch(addCard(randomized))
+    setAddCardError("")
+
+    // Validate required fields
+    if (!newCard.cardName || !newCard.bankName) {
+      setAddCardError("Card name and bank name are required")
+      return
+    }
+
+    if (!newCard.cardNumber || newCard.cardNumber.length !== 4) {
+      setAddCardError("Please enter the last 4 digits of your card")
+      return
+    }
+
+    const creditLimit = parseFloat(newCard.creditLimit)
+    const currentBalance = parseFloat(newCard.currentBalance)
+    const interestRate = parseFloat(newCard.interestRate)
+
+    if (isNaN(creditLimit) || creditLimit <= 0) {
+      setAddCardError("Please enter a valid credit limit")
+      return
+    }
+
+    if (isNaN(currentBalance) || currentBalance < 0) {
+      setAddCardError("Please enter a valid current balance")
+      return
+    }
+
+    if (currentBalance > creditLimit) {
+      setAddCardError("Current balance cannot exceed credit limit")
+      return
+    }
+
+    if (!newCard.dueDate) {
+      setAddCardError("Please select a due date")
+      return
+    }
+
+    if (isNaN(interestRate) || interestRate < 0) {
+      setAddCardError("Please enter a valid interest rate")
+      return
+    }
+
+    // Calculate minimum payment (typically 5% of balance or minimum ₹500)
+    const minimumPayment = Math.max(500, Math.round(currentBalance * 0.05))
+
+    // Create card object with user input
+    const cardData = {
+      cardName: newCard.cardName,
+      bankName: newCard.bankName,
+      cardNumber: newCard.cardNumber,
+      creditLimit,
+      currentBalance,
+      dueDate: newCard.dueDate,
+      minimumPayment,
+      interestRate,
+      cardType: newCard.cardType,
+      // Use provided issue date or default to today
+      issueDate: newCard.issueDate || new Date().toISOString().split("T")[0],
+      status: "Active",
+    }
+
+    dispatch(addCard(cardData))
 
     // After adding a card, generate a few random EMIs
     const emis = generateRandomEmis()
     emis.forEach((emi) => dispatch(addEMI(emi)))
+
+    // Reset form
     setNewCard({
       cardName: "",
       bankName: "",
@@ -140,31 +188,42 @@ export default function CardsPage() {
       cardType: "Visa",
       issueDate: "",
     })
+    setAddCardError("")
     setIsAddCardOpen(false)
+
+    // Show success message
+    setShowSuccessMessage(true)
+    setTimeout(() => setShowSuccessMessage(false), 3000)
   }
 
-  // Fetch score for a single card (based on its utilization)
-  const handleFetchScoreForCard = (card) => {
-    const utilization = card.creditLimit > 0 ? (card.currentBalance / card.creditLimit) * 100 : 0
-    const scorePayload = createRandomScore(utilization)
-    dispatch(addCreditScore(scorePayload))
-  }
 
-  // Fetch overall scores using overall utilization; generate 2-3 bureau entries
-  const handleFetchScoresForAll = () => {
-    const count = randomInt(2, 3)
-    for (let i = 0; i < count; i++) {
-      dispatch(addCreditScore(createRandomScore(overallUtilization)))
-    }
-  }
 
   const handleMakePayment = () => {
-    if (selectedCardId && paymentAmount) {
-      dispatch(makePayment({ cardId: selectedCardId, amount: parseInt(paymentAmount, 10) }))
-      setPaymentAmount("")
-      setSelectedCardId("")
-      setIsPaymentOpen(false)
+    setPaymentError("")
+
+    const amount = parseFloat(paymentAmount)
+
+    if (!selectedCardId || !paymentAmount) {
+      setPaymentError("Please enter a payment amount")
+      return
     }
+
+    if (isNaN(amount) || amount <= 0) {
+      setPaymentError("Please enter a valid positive amount")
+      return
+    }
+
+    const card = cards.find(c => c.id === selectedCardId)
+    if (card && amount > card.currentBalance) {
+      setPaymentError(`Payment amount cannot exceed current balance of ₹${card.currentBalance.toLocaleString()}`)
+      return
+    }
+
+    dispatch(makePayment({ cardId: selectedCardId, amount }))
+    setPaymentAmount("")
+    setSelectedCardId("")
+    setPaymentError("")
+    setIsPaymentOpen(false)
   }
 
   const getUtilizationColor = (utilization) => {
@@ -260,15 +319,58 @@ export default function CardsPage() {
                     <Input id="dueDate" type="date" value={newCard.dueDate} onChange={(e) => setNewCard({ ...newCard, dueDate: e.target.value })} />
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="interestRate">Interest Rate (%)</Label>
-                    <Input id="interestRate" type="number" step="0.1" value={newCard.interestRate} onChange={(e) => setNewCard({ ...newCard, interestRate: e.target.value })} placeholder="3.5" />
+                    <Label htmlFor="issueDate">Issue Date (Optional)</Label>
+                    <Input id="issueDate" type="date" value={newCard.issueDate} onChange={(e) => setNewCard({ ...newCard, issueDate: e.target.value })} placeholder="When did you get this card?" />
                   </div>
                 </div>
-                <Button onClick={handleAddCard} className="w-full" size="lg">Add Card</Button>
+                <div className="space-y-2">
+                  <Label htmlFor="interestRate">Interest Rate (%)</Label>
+                  <Input id="interestRate" type="number" step="0.1" value={newCard.interestRate} onChange={(e) => setNewCard({ ...newCard, interestRate: e.target.value })} placeholder="3.5" />
+                </div>
+                {addCardError && (
+                  <div className="text-sm text-destructive bg-destructive/10 p-3 rounded-lg flex items-center gap-2">
+                    <AlertTriangle className="h-4 w-4" />
+                    {addCardError}
+                  </div>
+                )}
+                <div className="flex gap-3">
+                  <Button onClick={handleAddCard} className="flex-1" size="lg">Add Card</Button>
+                  <Button
+                    onClick={() => {
+                      const demo = generateRandomCard()
+                      setNewCard({
+                        ...demo,
+                        creditLimit: demo.creditLimit.toString(),
+                        currentBalance: demo.currentBalance.toString(),
+                        interestRate: demo.interestRate.toString(),
+                      })
+                    }}
+                    variant="outline"
+                    className="flex-1"
+                    size="lg"
+                  >
+                    Generate Demo
+                  </Button>
+                </div>
               </div>
             </DialogContent>
           </Dialog>
         </div>
+
+        {/* Success Message */}
+        {showSuccessMessage && (
+          <div className="fixed top-4 right-4 z-50 animate-in slide-in-from-top-2">
+            <div className="bg-green-50 dark:bg-green-950 border border-green-200 dark:border-green-800 rounded-lg p-4 shadow-lg flex items-center gap-3">
+              <div className="p-2 bg-green-100 dark:bg-green-900 rounded-full">
+                <CreditCardIcon className="h-5 w-5 text-green-600 dark:text-green-400" />
+              </div>
+              <div>
+                <p className="font-medium text-green-900 dark:text-green-100">Card Added Successfully!</p>
+                <p className="text-sm text-green-700 dark:text-green-300">Your card has been added and EMIs generated</p>
+              </div>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           <UICard className="border-0 shadow-sm bg-gradient-to-br from-blue-50 to-blue-100 dark:from-blue-950 dark:to-blue-900">
@@ -414,6 +516,12 @@ export default function CardsPage() {
                 <Label htmlFor="paymentAmount">Payment Amount (₹)</Label>
                 <Input id="paymentAmount" type="number" value={paymentAmount} onChange={(e) => setPaymentAmount(e.target.value)} placeholder="Enter amount" className="text-lg" />
               </div>
+              {paymentError && (
+                <div className="text-sm text-destructive bg-destructive/10 p-3 rounded-lg flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4" />
+                  {paymentError}
+                </div>
+              )}
               <div className="flex space-x-3">
                 <Button onClick={handleMakePayment} className="flex-1" size="lg">Confirm Payment</Button>
                 <Button variant="outline" onClick={() => setIsPaymentOpen(false)} className="flex-1" size="lg">Cancel</Button>

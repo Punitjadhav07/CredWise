@@ -8,7 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAppDispatch, useAppSelector } from "@/lib/hooks.js"
-import { registerStart, registerSuccess } from "@/lib/features/auth/authSlice.js"
+import { registerStart, registerSuccess, registerFailure } from "@/lib/features/auth/authSlice.js"
 import { TrendingUp } from "lucide-react"
 
 export default function RegisterPage() {
@@ -49,6 +49,7 @@ export default function RegisterPage() {
         const raw = typeof window !== "undefined" ? window.localStorage.getItem("cw_registered_users") : null
         const users = raw ? JSON.parse(raw) : []
         if (users.some((u) => u.email === email)) {
+          dispatch(registerFailure())
           setError("Email already registered")
           return
         }
@@ -62,6 +63,7 @@ export default function RegisterPage() {
         dispatch(registerSuccess(safeUser2))
         router.push("/dashboard")
       } catch (e) {
+        dispatch(registerFailure())
         setError("Something went wrong. Please try again.")
       }
     }, 300)

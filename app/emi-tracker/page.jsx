@@ -44,8 +44,19 @@ export default function EMITrackerPage() {
   const sortedEMIs = [...emis].sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime())
 
   const today = new Date()
-  const upcomingEMIs = sortedEMIs.filter((emi) => emi.status === "pending" && isAfter(new Date(emi.dueDate), today))
-  const overdueEMIs = sortedEMIs.filter((emi) => emi.status === "pending" && isBefore(new Date(emi.dueDate), today))
+  today.setHours(0, 0, 0, 0) // Reset to start of day for accurate comparison
+  const upcomingEMIs = sortedEMIs.filter((emi) => {
+    if (emi.status !== "pending") return false
+    const dueDate = new Date(emi.dueDate)
+    dueDate.setHours(0, 0, 0, 0)
+    return dueDate >= today
+  })
+  const overdueEMIs = sortedEMIs.filter((emi) => {
+    if (emi.status !== "pending") return false
+    const dueDate = new Date(emi.dueDate)
+    dueDate.setHours(0, 0, 0, 0)
+    return dueDate < today
+  })
   const paidEMIs = sortedEMIs.filter((emi) => emi.status === "paid")
 
   const totalPending = emis.filter((emi) => emi.status === "pending").reduce((sum, emi) => sum + emi.amount, 0)

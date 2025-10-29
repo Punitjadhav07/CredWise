@@ -1,14 +1,10 @@
 "use client"
 
-import { useState } from "react"
 import { ProtectedLayout } from "@/components/layout/protected-layout"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
-import { Slider } from "@/components/ui/slider"
 import { Badge } from "@/components/ui/badge"
-import { useAppSelector, useAppDispatch } from "@/lib/hooks"
-import { updateCreditInputs } from "@/lib/features/credit/creditSlice"
+import { useAppSelector } from "@/lib/hooks"
 import { Lightbulb, TrendingUp, AlertCircle, CheckCircle, Target, BarChart3 } from "lucide-react"
 
 interface Tip {
@@ -21,22 +17,16 @@ interface Tip {
 }
 
 export default function ScoreTipsPage() {
-  const dispatch = useAppDispatch()
-  const { creditUtilization, paymentHistory, creditMix } = useAppSelector((state) => state.credit)
+  const { cards, overallUtilization } = useAppSelector((state) => state.cards)
 
-  const [localUtilization, setLocalUtilization] = useState(creditUtilization)
-  const [localPaymentHistory, setLocalPaymentHistory] = useState(paymentHistory)
-  const [localCreditMix, setLocalCreditMix] = useState(creditMix)
+  // Automatically calculate values from actual card data
+  const localUtilization = Math.round(overallUtilization)
 
-  const handleUpdateInputs = () => {
-    dispatch(
-      updateCreditInputs({
-        creditUtilization: localUtilization,
-        paymentHistory: localPaymentHistory,
-        creditMix: localCreditMix,
-      }),
-    )
-  }
+  // Calculate payment history: assume 100% if no late payments (we don't track this yet, so default to excellent)
+  const localPaymentHistory = 100
+
+  // Calculate credit mix: count unique card types
+  const localCreditMix = cards.length > 0 ? new Set(cards.map(c => c.cardType)).size : 0
 
   // Generate personalized tips based on user inputs
   const generateTips = (): Tip[] => {
@@ -210,59 +200,100 @@ export default function ScoreTipsPage() {
           <p className="text-muted-foreground">Get personalized recommendations to improve your credit score</p>
         </div>
 
-        {/* Credit Profile Input */}
-        <Card>
-          <CardHeader>
-            <CardTitle>Your Credit Profile</CardTitle>
-            <CardDescription>Update your information to get personalized tips</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
+        {/* Show message if no cards */}
+        {cards.length === 0 && (
+          <Card className="border-yellow-500/50 bg-yellow-50 dark:bg-yellow-950/20">
+            <CardContent className="pt-6">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 text-yellow-600 dark:text-yellow-500 mt-0.5" />
+                <div>
+                  <p className="font-medium text-yellow-900 dark:text-yellow-100">No Credit Cards Found</p>
+                  <p className="text-sm text-yellow-700 dark:text-yellow-300 mt-1">
+                    Please add at least one credit card to get personalized score tips. Go to the Cards page to add your first card.
+                  </p>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {/* Credit Profile - Auto-calculated from your cards */}
+        {cards.length > 0 && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Your Credit Profile</CardTitle>
+              <CardDescription>Automatically calculated from your credit cards</CardDescription>
+            </CardHeader>
+            <CardContent>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="space-y-3">
-                <Label>Credit Utilization: {localUtilization}%</Label>
-                <Slider
-                  value={[localUtilization]}
-                  onValueChange={(value) => setLocalUtilization(value[0])}
-                  max={100}
-                  step={1}
-                  className="w-full"
-                />
+                <div className="flex items-center justify-between">
+                  <Label className="text-base font-semibold">Credit Utilization</Label>
+                  <Badge variant={localUtilization > 30 ? "destructive" : localUtilization > 10 ? "secondary" : "default"}>
+                    {localUtilization}%
+                  </Badge>
+                </div>
+                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3">
+                  <div
+                    className={`h-3 rounded-full transition-all ${
+                      localUtilization <= 10 ? 'bg-green-500' :
+                      localUtilization <= 30 ? 'bg-yellow-500' :
+                      localUtilization <= 60 ? 'bg-orange-500' :
+                      'bg-red-500'
+                    }`}
+                    style={{ width: `${localUtilization}%` }}
+                  />
+                </div>
                 <p className="text-xs text-muted-foreground">Percentage of credit limit used</p>
               </div>
 
               <div className="space-y-3">
-                <Label>Payment History: {localPaymentHistory}%</Label>
-                <Slider
-                  value={[localPaymentHistory]}
-                  onValueChange={(value) => setLocalPaymentHistory(value[0])}
-                  max={100}
-                  step={1}
-                  className="w-full"
-                />
+                <div className="flex items-center justify-between">
+                  <Label className="text-base font-semibold">Payment History</Label>
+                  <Badge variant={localPaymentHistory >= 95 ? "default" : localPaymentHistory >= 80 ? "secondary" : "destructive"}>
+                    {localPaymentHistory}%
+                  </Badge>
+                </div>
+                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3">
+                  <div
+                    className={`h-3 rounded-full transition-all ${
+                      localPaymentHistory >= 95 ? 'bg-green-500' :
+                      localPaymentHistory >= 80 ? 'bg-yellow-500' :
+                      'bg-red-500'
+                    }`}
+                    style={{ width: `${localPaymentHistory}%` }}
+                  />
+                </div>
                 <p className="text-xs text-muted-foreground">Percentage of on-time payments</p>
               </div>
 
               <div className="space-y-3">
-                <Label>Credit Mix: {localCreditMix} types</Label>
-                <Slider
-                  value={[localCreditMix]}
-                  onValueChange={(value) => setLocalCreditMix(value[0])}
-                  max={8}
-                  min={1}
-                  step={1}
-                  className="w-full"
-                />
+                <div className="flex items-center justify-between">
+                  <Label className="text-base font-semibold">Credit Mix</Label>
+                  <Badge variant={localCreditMix >= 3 ? "default" : localCreditMix >= 2 ? "secondary" : "destructive"}>
+                    {localCreditMix} {localCreditMix === 1 ? 'type' : 'types'}
+                  </Badge>
+                </div>
+                <div className="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-3">
+                  <div
+                    className={`h-3 rounded-full transition-all ${
+                      localCreditMix >= 4 ? 'bg-green-500' :
+                      localCreditMix >= 3 ? 'bg-yellow-500' :
+                      localCreditMix >= 2 ? 'bg-orange-500' :
+                      'bg-red-500'
+                    }`}
+                    style={{ width: `${(localCreditMix / 8) * 100}%` }}
+                  />
+                </div>
                 <p className="text-xs text-muted-foreground">Number of different credit account types</p>
               </div>
             </div>
-
-            <Button onClick={handleUpdateInputs} className="w-full md:w-auto">
-              Update Profile & Get Tips
-            </Button>
           </CardContent>
         </Card>
+        )}
 
         {/* Estimated Score */}
+        {cards.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center space-x-2">
@@ -289,8 +320,10 @@ export default function ScoreTipsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
         {/* Personalized Tips */}
+        {cards.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center space-x-2">
@@ -321,6 +354,7 @@ export default function ScoreTipsPage() {
             </div>
           </CardContent>
         </Card>
+        )}
 
         {/* Credit Score Factors */}
         <Card>
