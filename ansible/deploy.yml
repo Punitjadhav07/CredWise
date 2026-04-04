@@ -1,0 +1,44 @@
+---
+- name: Deploy CredWise App
+  hosts: local
+  become: false
+
+  vars:
+    image_name: credwise
+    container_name: credwise-app
+    app_port: 3000
+
+  tasks:
+    - name: Note local image (built by Jenkins)
+      ansible.builtin.debug:
+        msg: "Using local image {{ image_name }}:latest"
+
+    - name: Stop existing container
+      ansible.builtin.shell: docker stop {{ container_name }} || true
+      changed_when: false
+
+    - name: Remove existing container
+      ansible.builtin.shell: docker rm {{ container_name }} || true
+      changed_when: false
+
+    - name: Start new container
+      ansible.builtin.shell: |
+        docker run -d \
+          --name {{ container_name }} \
+          -p {{ app_port }}:3000 \
+          --restart unless-stopped \
+          {{ image_name }}:latest
+
+    - name: Verify app container is running
+      ansible.builtin.command: docker ps -q -f name={{ container_name }} -f status=running
+      register: ps_out
+      changed_when: false
+
+    - name: Show container status
+      ansible.builtin.command: docker ps --filter name={{ container_name }}
+      register: ps_lines
+      changed_when: false
+
+    - name: Container check
+      ansible.builtin.debug:
+        msg: "{{ ps_lines.stdout_lines }}"
